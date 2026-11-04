@@ -164,7 +164,7 @@ df1 <- df1 %>% # these variables were dropped (not catching) from the first vers
                    "PANCREATIC_DISORDERS","CHRONIC_PANCREATITIS",
                    "JAUNDICE","HORMONE")))
 #
-# Exporting output files.
+# Exporting output files------
 #
 dictionary <- readxl::read_xlsx("E:\\DBMI Research\\Gastric-Cancer-Screening\\R Tables\\data_dictonary_v2.xlsx")
 dictionary_names <- dictionary$col_names
@@ -180,3 +180,9 @@ dfx <- do.call(rbind, dfx) %>% as.data.frame() %>%
   rownames_to_column(var = 'col_names') %>% 
   relocate(col_names)
 writexl::write_xlsx(dfx, paste0(path, "ucsd_dictionary.xlsx"))
+#
+# Exporting univariate table------
+#
+library(gtsummary)
+df1 <- read.csv(paste0(path, "ucsd_cohort.csv"))
+univariate_table <- tbl_summary(df1,by="Cohort")

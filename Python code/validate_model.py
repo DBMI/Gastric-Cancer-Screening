@@ -13,6 +13,7 @@ Example:
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import os
 
@@ -68,21 +69,25 @@ def _prepare_features(frame: pd.DataFrame) -> pd.DataFrame:
             continue
 
         text = series.astype(str).str.strip().str.lower()
-        text = text.replace({"": np.nan, "NA": np.nan, "N/A": np.nan, "None": np.nan, "nan": np.nan})
+        text = text.replace(
+            {"": np.nan, "NA": np.nan, "N/A": np.nan, "None": np.nan, "nan": np.nan}
+        )
         as_numeric = pd.to_numeric(text, errors="coerce")
         if as_numeric.notna().mean() >= 0.95:
             converted[column] = as_numeric
         else:
-            mapped = text.map(lambda item: np.nan if pd.isna(item) else _stable_encode_token(item))
+            mapped = text.map(
+                lambda item: np.nan if pd.isna(item) else _stable_encode_token(item)
+            )
             converted[column] = mapped
 
     return converted.astype(np.float32)
 
 
 def load_external_data(
-        data_path: str,
-        target_column: str,
-        drop_columns: list[str],
+    data_path: str,
+    target_column: str,
+    drop_columns: list[str],
 ) -> tuple[pd.DataFrame, np.ndarray]:
     """Load full external dataset and apply same preprocessing as client."""
     df = pd.read_csv(data_path)
@@ -92,7 +97,11 @@ def load_external_data(
             f"Target column '{target_column}' not found. Available columns: {list(df.columns)}"
         )
 
-    safe_drop = [column for column in drop_columns if column in df.columns and column != target_column]
+    safe_drop = [
+        column
+        for column in drop_columns
+        if column in df.columns and column != target_column
+    ]
     if safe_drop:
         df = df.drop(columns=safe_drop)
 
@@ -120,7 +129,9 @@ def load_booster(model_path: str) -> xgb.Booster:
     return booster
 
 
-def evaluate_binary(y_true: np.ndarray, pos: np.ndarray, decision_threshold: float) -> dict:
+def evaluate_binary(
+    y_true: np.ndarray, pos: np.ndarray, decision_threshold: float
+) -> dict:
     """Evaluate binary metrics."""
     pos = np.clip(pos, 1e-8, 1.0 - 1e-8)
     y_pred_proba = np.column_stack([1.0 - pos, pos])
@@ -144,10 +155,10 @@ def evaluate_binary(y_true: np.ndarray, pos: np.ndarray, decision_threshold: flo
 
 
 def build_prediction_table(
-        index: pd.Index,
-        y_true: np.ndarray,
-        pos: np.ndarray,
-        decision_threshold: float,
+    index: pd.Index,
+    y_true: np.ndarray,
+    pos: np.ndarray,
+    decision_threshold: float,
 ) -> pd.DataFrame:
     """Build per-row table of index, true label, class probabilities, prediction."""
     pos = np.clip(pos, 1e-8, 1.0 - 1e-8)
@@ -164,18 +175,31 @@ def build_prediction_table(
     return table
 
 
-def _default_csv_path(model_path: str, data_path: str) -> str:
+def _default_csv_path(
+    model_path: str, data_path: str, label: str = "predictions", output_path: str = ""
+) -> str:
     """Build a default predictions .csv path from the model and data names."""
     model_stem = os.path.splitext(os.path.basename(model_path))[0]
     data_stem = os.path.splitext(os.path.basename(data_path))[0]
-    return f"predictions_{model_stem}_on_{data_stem}.csv"
+    combo_name: str = f"{label}_{model_stem}_on_{data_stem}.csv"
+
+    if output_path:
+        combo_name = os.path.join(output_path, combo_name)
+
+    return combo_name
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Validate exported federated XGBoost model on external data.")
-    parser.add_argument("--model-path", required=True, help="Path to exported model file.")
+    parser = argparse.ArgumentParser(
+        description="Validate exported federated XGBoost model on external data."
+    )
+    parser.add_argument(
+        "--model-path", required=True, help="Path to exported model file."
+    )
     parser.add_argument("--data-path", required=True, help="Path to external CSV.")
-    parser.add_argument("--target-column", default="Cohort", help="Target column in CSV.")
+    parser.add_argument(
+        "--target-column", default="Cohort", help="Target column in CSV."
+    )
     parser.add_argument(
         "--drop-columns",
         default="",
@@ -188,10 +212,10 @@ def parse_args() -> argparse.Namespace:
         help="Threshold for `pred_pos_rate` reporting.",
     )
     parser.add_argument(
-        "--output-csv",
+        "--output-path",
         default="",
         help=(
-            "Path to save the predictions table as .csv "
+            "Directory in which to save the predictions table "
             "(index, true_label, prob_class0, prob_class1, pred_label). "
             "Defaults to predictions_<model>_on_<data>.csv."
         ),
@@ -201,13 +225,18 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    drop_columns = [entry.strip() for entry in args.drop_columns.split(",") if entry.strip()]
+    drop_columns = [
+        entry.strip() for entry in args.drop_columns.split(",") if entry.strip()
+    ]
     decision_threshold = float(np.clip(args.decision_threshold, 0.01, 0.99))
 
     booster = load_booster(args.model_path)
-    X_ext_df, y_ext = load_external_data(args.data_path, args.target_column, drop_columns)
+    X_ext_df, y_ext = load_external_data(
+        args.data_path, args.target_column, drop_columns
+    )
 
     model_feature_names = booster.feature_names
+
     if model_feature_names:
         missing = [name for name in model_feature_names if name not in X_ext_df.columns]
         if missing:
@@ -222,6 +251,7 @@ def main() -> None:
 
     model_features = int(booster.num_features())
     data_features = int(X_eval_df.shape[1])
+
     if model_features != data_features:
         raise ValueError(
             "Feature mismatch between model and external data: "
@@ -251,10 +281,26 @@ def main() -> None:
         print(f"  pr_auc:       {metrics['pr_auc']:.4f}")
         print(f"  pred_pos_rate:{metrics['pred_pos_rate']:.4f}")
 
+        statistics_path: str = _default_csv_path(
+            model_path=args.model_path,
+            data_path=args.data_path,
+            label="statistics",
+            output_path=args.output_path,
+        )
+        with open(statistics_path, mode="w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=metrics.keys())
+            writer.writeheader()
+            writer.writerow(metrics)
+
         pred_table = build_prediction_table(
             X_eval_df.index, y_ext, pred, decision_threshold
         )
-        csv_path = args.output_csv or _default_csv_path(args.model_path, args.data_path)
+        csv_path: str = _default_csv_path(
+            model_path=args.model_path,
+            data_path=args.data_path,
+            label="predictions",
+            output_path=args.output_path,
+        )
         pred_table.to_csv(csv_path, index=True)
         print(f"\n[EXTERNAL] Saved predictions table: {csv_path}")
     else:
@@ -266,13 +312,24 @@ def main() -> None:
         print("  roc_auc:      (not reported here for multiclass)")
         print("  pr_auc:       (not reported here for multiclass)")
 
-        proba_columns = {f"prob_class{i}": pred[:, i].astype(float) for i in range(pred.shape[1])}
+        proba_columns = {
+            f"prob_class{i}": pred[:, i].astype(float) for i in range(pred.shape[1])
+        }
         multi_table = pd.DataFrame(
-            {"true_label": y_ext.astype(int), **proba_columns, "pred_label": pred_labels.astype(int)},
+            {
+                "true_label": y_ext.astype(int),
+                **proba_columns,
+                "pred_label": pred_labels.astype(int),
+            },
             index=X_eval_df.index,
         )
         multi_table.index.name = "index"
-        csv_path = args.output_csv or _default_csv_path(args.model_path, args.data_path)
+        csv_path = _default_csv_path(
+            model_path=args.model_path,
+            data_path=args.data_path,
+            label="predictions",
+            output_path=args.output_path,
+        )
         multi_table.to_csv(csv_path, index=True)
         print(f"\n[EXTERNAL] Saved predictions table: {csv_path}")
 
