@@ -185,4 +185,4 @@ writexl::write_xlsx(dfx, paste0(path, "ucsd_dictionary.xlsx"))
 #
 library(gtsummary)
 df1 <- read.csv(paste0(path, "ucsd_cohort.csv"))
-univariate_table <- tbl_summary(df1,by="Cohort")
+univariate_table <- tbl_summary(df1,by="Cohort") |> add_p()
